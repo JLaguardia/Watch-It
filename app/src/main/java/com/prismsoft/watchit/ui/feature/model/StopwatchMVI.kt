@@ -46,6 +46,10 @@ data class StopwatchState(
     val activeSession: SessionItem? = null,
     val timeLeft: String = "---",
     val allSessions: List<SessionItem> = emptyList(),
-    val isRunning: Boolean = false,
+    val activeSessionStatus: ActiveSessionStatus = ActiveSessionStatus.STOPPED,
     val activeDialog: StopwatchDialog? = null
 ) : State
+
+enum class ActiveSessionStatus {
+    STOPPED, RUNNING, PAUSED
+}

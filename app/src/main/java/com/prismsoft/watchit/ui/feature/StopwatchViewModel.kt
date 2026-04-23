@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.prismsoft.watchit.data.repository.StopwatchRepository
 import com.prismsoft.watchit.ui.common.BaseViewModel
+import com.prismsoft.watchit.ui.feature.model.ActiveSessionStatus
 import com.prismsoft.watchit.ui.feature.model.SessionItem
 import com.prismsoft.watchit.ui.feature.model.StopwatchDialog
 import com.prismsoft.watchit.ui.feature.model.StopwatchEvent
@@ -74,7 +75,7 @@ class StopwatchViewModel @Inject constructor(
     }
 
     private fun toggleTimer() {
-        if (getCurrentState().isRunning) {
+        if (getCurrentState().activeSessionStatus == ActiveSessionStatus.RUNNING) {
             pauseTimer()
         } else {
             startTimer()
@@ -82,13 +83,11 @@ class StopwatchViewModel @Inject constructor(
     }
 
     private fun deleteSession(id: String) {
+        val indexToDelete = state.value.allSessions.indexOfFirst { it.id == id }
+        if (indexToDelete == -1) return
+
         val updatedList = state.value.allSessions.filter { it.id != id }
-        updateState {
-            it.copy(
-                allSessions = updatedList,
-                activeDialog = null
-            )
-        }
+        
         viewModelScope.launch {
             repository.saveSessions(updatedList)
         }
@@ -96,6 +95,16 @@ class StopwatchViewModel @Inject constructor(
         // If we deleted the active session, reset or move to next
         if (state.value.activeSession?.id == id) {
             resetSession()
+        } else {
+            if (indexToDelete < currentSessionIndex) {
+                currentSessionIndex--
+            }
+            updateState {
+                it.copy(
+                    allSessions = updatedList,
+                    activeDialog = null
+                )
+            }
         }
     }
 
@@ -123,8 +132,11 @@ class StopwatchViewModel @Inject constructor(
             repository.saveSessions(updatedList)
         }
 
-        // If active session was edited, update display
+        // If active session was edited, update display and remaining time
         if (state.value.activeSession?.id == intent.id) {
+            if (!isRunning) {
+                remainingTimeMillis = duration
+            }
             updateState { currentState ->
                 val updatedActive = updatedList.find { it.id == intent.id }
                 currentState.copy(
@@ -190,17 +202,27 @@ class StopwatchViewModel @Inject constructor(
 
     private fun startTimer() {
         if (isRunning || state.value.allSessions.isEmpty()) return
-        resetSession()
+        
+        // If we were at the end, reset before starting
+        if (currentSessionIndex >= state.value.allSessions.size) {
+            resetSession()
+        }
+
         isRunning = true
         updateState {
+            val sessions = it.allSessions.mapIndexed { index, item ->
+                if (index == currentSessionIndex) {
+                    item.copy(icon = Icons.Default.FastForward)
+                } else if (index < currentSessionIndex) {
+                    item.copy(icon = Icons.Default.Done)
+                } else {
+                    item.copy(icon = Icons.Default.Pause)
+                }
+            }
             it.copy(
-                allSessions = it.allSessions.mapIndexed { index, item ->
-                    item.copy(
-                        icon = if (index == 0) Icons.Default.FastForward else Icons.Default.Pause
-                    )
-                },
-                activeSession = it.allSessions[0],
-                isRunning = true,
+                allSessions = sessions,
+                activeSession = sessions.getOrNull(currentSessionIndex),
+                activeSessionStatus = ActiveSessionStatus.RUNNING,
                 activeDialog = null
             )
         }
@@ -220,7 +242,7 @@ class StopwatchViewModel @Inject constructor(
 
     private fun pauseTimer() {
         isRunning = false
-        updateState { it.copy(isRunning = false) }
+        updateState { it.copy(activeSessionStatus = ActiveSessionStatus.PAUSED) }
         timerJob?.cancel()
     }
 
@@ -235,14 +257,14 @@ class StopwatchViewModel @Inject constructor(
                     activeSession = firstSession,
                     timeLeft = remainingTimeMillis.toStopwatchTime(),
                     allSessions = currentState.allSessions.map { it.copy(icon = Icons.Default.Pause) },
-                    isRunning = false
+                    activeSessionStatus = ActiveSessionStatus.STOPPED,
                 )
             } else {
                 remainingTimeMillis = 0
                 currentState.copy(
                     activeSession = null,
                     timeLeft = "00:00",
-                    isRunning = false
+                    activeSessionStatus = ActiveSessionStatus.STOPPED,
                 )
             }
         }
@@ -285,7 +307,7 @@ class StopwatchViewModel @Inject constructor(
             updateState {
                 it.copy(
                     timeLeft = "DONE",
-                    isRunning = false,
+                    activeSessionStatus = ActiveSessionStatus.STOPPED,
                     activeDialog = StopwatchDialog.SessionFinished
                 )
             }

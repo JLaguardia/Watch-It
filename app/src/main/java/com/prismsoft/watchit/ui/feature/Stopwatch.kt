@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
@@ -73,6 +75,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.prismsoft.watchit.ui.feature.model.ActiveSessionStatus
 import com.prismsoft.watchit.ui.feature.model.SessionItem
 import com.prismsoft.watchit.ui.feature.model.StopwatchDialog
 import com.prismsoft.watchit.ui.feature.model.StopwatchEvent
@@ -203,20 +206,21 @@ fun Stopwatch(
                     onSave = { minute, second, name, quantity ->
                         viewModel.handleIntent(
                             StopwatchIntent.AddTimer(
-                                minute,
-                                second,
-                                name,
-                                quantity
+                                minutes = minute,
+                                seconds = second,
+                                name = name,
+                                count = quantity
                             )
                         )
                     },
                     onCancel = { /* No-op if empty */ },
+                    showCancel = false,
                     modifier = modifier
                 )
             } else {
                 Scaffold(
                     floatingActionButton = {
-                        if (!state.isRunning) {
+                        if (state.activeSessionStatus == ActiveSessionStatus.STOPPED) {
                             FloatingActionButton(
                                 onClick = { viewModel.handleIntent(StopwatchIntent.OpenAddTimer) }
                             ) {
@@ -290,9 +294,12 @@ fun StopwatchContent(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                
+
                 Text(
-                    modifier = Modifier.weight(1f).padding(top = 25.dp).wrapContentHeight(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 25.dp)
+                        .wrapContentHeight(),
                     text = state.timeLeft,
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontWeight = FontWeight.Bold
@@ -301,14 +308,16 @@ fun StopwatchContent(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
                         onClick = onToggle,
                     ) {
                         Icon(
                             imageVector =
-                                if (state.isRunning)
+                                if (state.activeSessionStatus != ActiveSessionStatus.STOPPED)
                                     Icons.Default.Pause
                                 else Icons.Default.PlayArrow,
                             contentDescription = "Play/Pause",
@@ -349,22 +358,33 @@ fun StopwatchContent(
                         .fillMaxWidth()
                         .animateItem() // Makes the list reordering look smooth
                         .graphicsLayer { alpha = if (isDragging) 0.5f else 1f }
-                        .padding(8.dp),
+                        .padding(
+                            horizontal = 16.dp,
+                            vertical = 8.dp
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.isRunning) {
+                    if (state.activeSessionStatus != ActiveSessionStatus.STOPPED) {
                         Box(
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(40.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = "Status",
+                                tint = when (item.icon) {
+                                    Icons.Default.Done -> MaterialTheme.colorScheme.secondary
+                                    Icons.Default.FastForward -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outline
+                                }
                             )
                         }
                     } else {
-                        IconButton(onClick = { onDelete(item) }) {
+                        IconButton(
+                            onClick = { onDelete(item) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
                             Icon(
                                 Icons.Default.Delete,
                                 contentDescription = "Delete"
@@ -378,7 +398,11 @@ fun StopwatchContent(
                             .padding(vertical = 4.dp)
                             .pointerInput(item.id) {
                                 detectTapGestures(
-                                    onTap = { onEdit(item) }
+                                    onTap = {
+                                        if (state.activeSessionStatus == ActiveSessionStatus.STOPPED) {
+                                            onEdit(item)
+                                        }
+                                    }
                                 )
                             }
                     ) {
@@ -393,45 +417,47 @@ fun StopwatchContent(
                         )
                     }
 
-                    Icon(
-                        imageVector = Icons.Default.DragHandle,
-                        contentDescription = "Reorder",
-                        modifier = Modifier
-                            .size(48.dp) // Larger hit target
-                            .padding(12.dp)
-                            .pointerInput(item.id) {
-                                detectDragGestures(
-                                    onDragStart = { dragOffsetY = 0.1f },
-                                    onDragEnd = { dragOffsetY = 0f },
-                                    onDragCancel = { dragOffsetY = 0f },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffsetY += dragAmount.y
-                                        val threshold = 60f
+                    if (state.activeSessionStatus == ActiveSessionStatus.STOPPED) {
+                        Icon(
+                            imageVector = Icons.Default.DragHandle,
+                            contentDescription = "Reorder",
+                            modifier = Modifier
+                                .size(48.dp) // Larger hit target
+                                .padding(12.dp)
+                                .pointerInput(item.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragOffsetY = 0.1f },
+                                        onDragEnd = { dragOffsetY = 0f },
+                                        onDragCancel = { dragOffsetY = 0f },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val threshold = 60f
 
-                                        if (dragOffsetY > threshold) {
-                                            val nextIndex =
-                                                (currentIndex + 1) % currentTotalSessions
-                                            currentOnMove(
-                                                currentIndex,
-                                                nextIndex
-                                            )
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            dragOffsetY = 0.1f
-                                        } else if (dragOffsetY < -threshold) {
-                                            val prevIndex =
-                                                if (currentIndex > 0) currentIndex - 1 else currentTotalSessions - 1
-                                            currentOnMove(
-                                                currentIndex,
-                                                prevIndex
-                                            )
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            dragOffsetY = 0.1f
+                                            if (dragOffsetY > threshold) {
+                                                val nextIndex =
+                                                    (currentIndex + 1) % currentTotalSessions
+                                                currentOnMove(
+                                                    currentIndex,
+                                                    nextIndex
+                                                )
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dragOffsetY = 0.1f
+                                            } else if (dragOffsetY < -threshold) {
+                                                val prevIndex =
+                                                    if (currentIndex > 0) currentIndex - 1 else currentTotalSessions - 1
+                                                currentOnMove(
+                                                    currentIndex,
+                                                    prevIndex
+                                                )
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dragOffsetY = 0.1f
+                                            }
                                         }
-                                    }
-                                )
-                            }
-                    )
+                                    )
+                                }
+                        )
+                    }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 8.dp))
             }
@@ -443,16 +469,17 @@ fun StopwatchContent(
 fun TimerForm(
     onSave: (Int, Int, String, Int) -> Unit,
     onCancel: () -> Unit,
+    showCancel: Boolean = true,
     modifier: Modifier = Modifier,
     initialSession: SessionItem? = null
 ) {
     val isEditing = initialSession != null
 
     var minute by remember {
-        mutableIntStateOf(if (isEditing) (initialSession!!.durationMillis / 60_000).toInt() else 0)
+        mutableIntStateOf(if (isEditing) (initialSession.durationMillis / 60_000).toInt() else 0)
     }
     var second by remember {
-        mutableIntStateOf(if (isEditing) ((initialSession!!.durationMillis % 60_000) / 1000).toInt() else 0)
+        mutableIntStateOf(if (isEditing) ((initialSession.durationMillis % 60_000) / 1000).toInt() else 0)
     }
     var quantity by remember { mutableIntStateOf(1) }
     var name by remember { mutableStateOf(initialSession?.name ?: "") }
@@ -487,16 +514,18 @@ fun TimerForm(
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            IconButton(
-                onClick = onCancel,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(16.dp)
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    "Cancel"
-                )
+            if(showCancel) {
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        "Cancel"
+                    )
+                }
             }
 
             Column(
@@ -756,5 +785,16 @@ private fun StopwatchPreview() {
             {},
             {}
         )
+    }
+}
+
+@Preview(
+    showBackground = true,
+    showSystemUi = true
+)
+@Composable
+private fun AddPreview() {
+    WatchItTheme {
+        TimerForm({ _, _, _, _ -> }, { /* Cancel */ })
     }
 }
