@@ -19,7 +19,7 @@ abstract class BaseViewModel<S : State, I : Intent, E : Event>(initialState: S) 
 
     abstract fun handleIntent(intent: I)
 
-    protected fun updateState(reducer: (S) -> S) {
+    protected fun updateState(reducer: S.() -> S) {
         _state.update(reducer)
     }
 

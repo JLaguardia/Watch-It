@@ -28,6 +28,9 @@ sealed class StopwatchIntent : Intent {
     data class OpenEditTimer(val session: SessionItem) : StopwatchIntent()
     data class OpenDeleteConfirmation(val session: SessionItem) : StopwatchIntent()
     data class MoveSession(val fromIndex: Int, val toIndex: Int) : StopwatchIntent()
+    data class ConnectWhoop(val address: String) : StopwatchIntent()
+    data object StartBleScan : StopwatchIntent()
+    data object RequestBlePermissions : StopwatchIntent()
 }
 
 sealed class StopwatchEvent : Event {
@@ -40,6 +43,7 @@ sealed class StopwatchDialog : ActiveDialog {
     data class EditTimer(val session: SessionItem) : StopwatchDialog()
     data class DeleteConfirmation(val session: SessionItem) : StopwatchDialog()
     data object SessionFinished : StopwatchDialog()
+    data object BleDevicePicker : StopwatchDialog()
 }
 
 data class StopwatchState(
@@ -47,8 +51,16 @@ data class StopwatchState(
     val timeLeft: String = "---",
     val allSessions: List<SessionItem> = emptyList(),
     val activeSessionStatus: ActiveSessionStatus = ActiveSessionStatus.STOPPED,
-    val activeDialog: StopwatchDialog? = null
+    val activeDialog: StopwatchDialog? = null,
+    val heartRate: Int? = null,
+    val discoveredDevices: List<BleDevice> = emptyList(),
+    val isScanning: Boolean = false
 ) : State
+
+data class BleDevice(
+    val name: String,
+    val address: String
+)
 
 enum class ActiveSessionStatus {
     STOPPED, RUNNING, PAUSED
